@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JJK Minecraft Clone</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 8px;
+            z-index: 100;
+        }
+        #cursed-energy {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 300px;
+            height: 30px;
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #9b59b6;
+            border-radius: 15px;
+            overflow: hidden;
+        }
+        #cursed-energy-bar {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #8e44ad, #9b59b6);
+            transition: width 0.3s;
+        }
+        #ability-indicator {
+            position: absolute;
+            bottom: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #9b59b6;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+        }
+        .jjk-theme {
+            color: #9b59b6;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <h2 class="jjk-theme">👁️ JJK Minecraft Clone</h2>
+        <p>WASD - Move</p>
+        <p>Space - Jump</p>
+        <p>Left Click - Place Block</p>
+        <p>Right Click - Remove Block</p>
+        <p>1-4 - Select Block Type</p>
+        <p>E - Cursed Technique (Destroy Area)</p>
+        <p>Shift + E - Domain Expansion (Special Effect)</p>
+        <p>Cursed Energy: <span id="energy-text">100</span>%</p>
+    </div>
+    
+    <div id="ability-indicator"></div>
+    
+    <div id="cursed-energy">
+        <div id="cursed-energy-bar"></div>
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        // Scene setup
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.Fog(0x87CEEB, 20, 100);
+
+        // Camera
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 2, 5);
+
+        // Renderer
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(50, 50, 50);
+        directionalLight.castShadow = true;
+        scene.add(directionalLight);
+
+        // Controls
+        const controls = new PointerLockControls(camera, document.body);
+        
+        document.addEventListener('click', () => {
+            controls.lock();
+        });
+
+        // Game state
+        const cursedEnergy = { current: 100, max: 100 };
+        const blockTypes = [
+            { color: 0x8B4513, name: 'Dirt' },
+            { color: 0x3498db, name: 'Cursed Water' },
+            { color: 0x9b59b6, name: 'Cursed Energy' },
+            { color: 0x2ecc71, name: 'Grass' }
+        ];
+        let selectedBlockType = 0;
+        const objects = [];
+
+        // Ground
+        const groundGeometry = new THREE.PlaneGeometry(200, 200);
+        const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x228B22 });
+        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+        objects.push(ground);
+
+        // Blocks array
+        const blocks = [];
+
+        // Create block function
+        function createBlock(x, y, z, typeIndex) {
+            const geometry = new THREE.BoxGeometry(1, 1, 1);
+            const material = new THREE.MeshLambertMaterial({ 
+                color: blockTypes[typeIndex].color,
+                transparent: typeIndex === 2,
+                opacity: typeIndex === 2 ? 0.8 : 1
+            });
+            const block = new THREE.Mesh(geometry, material);
+            block.position.set(x, y, z);
+            block.castShadow = true;
+            block.receiveShadow = true;
+            block.userData = { type: 'block', blockType: typeIndex };
+            scene.add(block);
+            blocks.push(block);
+            objects.push(block);
+            return block;
+        }
+
+        // Initial terrain
+        for (let x = -10; x <= 10; x++) {
+            for (let z = -10; z <= 10; z++) {
+                createBlock(x, 0.5, z, Math.random() > 0.8 ? 2 : 0);
+            }
+        }
+
+        // Raycaster for block interaction
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        // Mouse click handler
+        document.addEventListener('mousedown', (event) => {
+            if (!controls.isLocked) return;
+            
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const intersects = raycaster.intersectObjects(objects);
+
+            if (intersects.length > 0 && intersects[0].distance < 6) {
+                const intersect = intersects[0];
+                
+                if (event.button === 0) { // Left click - place block
+                    const pos = intersect.point.add(intersect.face.normal.multiplyScalar(0.5));
+                    const bx = Math.round(pos.x);
+                    const by = Math.round(pos.y);
+                    const bz = Math.round(pos.z);
+                    
+                    // Don't place block inside player
+                    const playerPos = camera.position.clone();
+                    const dist = Math.sqrt(Math.pow(bx - playerPos.x, 2) + Math.pow(by - playerPos.y, 2) + Math.pow(bz - playerPos.z, 2));
+                    
+                    if (dist > 1.5) {
+                        createBlock(bx, by, bz, selectedBlockType);
+                    }
+                } else if (event.button === 2) { // Right click - remove block
+                    if (intersect.object.userData.type === 'block') {
+                        scene.remove(intersect.object);
+                        const index = blocks.indexOf(intersect.object);
+                        if (index > -1) {
+                            blocks.splice(index, 1);
+                            objects.splice(objects.indexOf(intersect.object), 1);
+                        }
+                    }
+                }
+            }
+        });
+
+        // Keyboard controls
+        const keys = {};
+        document.addEventListener('keydown', (event) => {
+            keys[event.code] = true;
+            
+            // Block selection
+            if (event.key >= '1' && event.key <= '4') {
+                selectedBlockType = parseInt(event.key) - 1;
+                updateAbilityIndicator(`Selected: ${blockTypes[selectedBlockType].name}`);
+            }
+            
+            // Cursed Technique (E key)
+            if (event.key === 'e' || event.key === 'E') {
+                if (event.shiftKey) {
+                    activateDomainExpansion();
+                } else {
+                    activateCursedTechnique();
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (event) => {
+            keys[event.code] = false;
+        });
+
+        // Cursed Technique
+        function activateCursedTechnique() {
+            if (cursedEnergy.current >= 30) {
+                cursedEnergy.current -= 30;
+                updateCursedEnergyUI();
+                
+                // Destroy blocks in front of player
+                const direction = new THREE.Vector3();
+                camera.getWorldDirection(direction);
+                
+                const startPos = camera.position.clone().add(direction.multiplyScalar(3));
+                
+                blocks.forEach((block, index) => {
+                    const dist = block.position.distanceTo(startPos);
+                    if (dist < 4) {
+                        scene.remove(block);
+                        blocks.splice(index, 1);
+                        objects.splice(objects.indexOf(block), 1);
+                    }
+                });
+                
+                // Visual effect
+                createCursedEnergyEffect(startPos);
+                updateAbilityIndicator('Cursed Technique Activated!');
+            } else {
+                updateAbilityIndicator('Not enough Cursed Energy!');
+            }
+        }
+
+        // Domain Expansion
+        function activateDomainExpansion() {
+            if (cursedEnergy.current >= 80) {
+                cursedEnergy.current -= 80;
+                updateCursedEnergyUI();
+                
+                // Special visual effect
+                const originalBg = scene.background.clone();
+                scene.background = new THREE.Color(0x2c003e);
+                
+                setTimeout(() => {
+                    scene.background = originalBg;
+                }, 3000);
+                
+                // Destroy larger area
+                const direction = new THREE.Vector3();
+                camera.getWorldDirection(direction);
+                const startPos = camera.position.clone().add(direction.multiplyScalar(5));
+                
+                blocks.forEach((block, index) => {
+                    const dist = block.position.distanceTo(startPos);
+                    if (dist < 8) {
+                        scene.remove(block);
+                        blocks.splice(index, 1);
+                        objects.splice(objects.indexOf(block), 1);
+                    }
+                });
+                
+                createCursedEnergyEffect(startPos, true);
+                updateAbilityIndicator('DOMAIN EXPANSION!');
+            } else {
+                updateAbilityIndicator('Need 80% Cursed Energy!');
+            }
+        }
+
+        // Visual effect for cursed energy
+        function createCursedEnergyEffect(position, isDomain = false) {
+            const particleCount = isDomain ? 200 : 50;
+            const geometry = new THREE.BufferGeometry();
+            const positions = [];
+            
+            for (let i = 0; i < particleCount; i++) {
+                positions.push(
+                    position.x + (Math.random() - 0.5) * (isDomain ? 15 : 5),
+                    position.y + (Math.random() - 0.5) * (isDomain ? 15 : 5),
+                    position.z + (Math.random() - 0.5) * (isDomain ? 15 : 5)
+                );
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            
+            const material = new THREE.PointsMaterial({
+                color: 0x9b59b6,
+                size: 0.2,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            const particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+            
+            setTimeout(() => {
+                scene.remove(particles);
+                geometry.dispose();
+                material.dispose();
+            }, 1500);
+        }
+
+        // Update UI
+        function updateCursedEnergyUI() {
+            const bar = document.getElementById('cursed-energy-bar');
+            const text = document.getElementById('energy-text');
+            bar.style.width = `${cursedEnergy.current}%`;
+            text.textContent = Math.round(cursedEnergy.current);
+        }
+
+        function updateAbilityIndicator(message) {
+            const indicator = document.getElementById('ability-indicator');
+            indicator.textContent = message;
+            setTimeout(() => {
+                indicator.textContent = '';
+            }, 2000);
+        }
+
+        // Regenerate cursed energy over time
+        setInterval(() => {
+            if (cursedEnergy.current < cursedEnergy.max) {
+                cursedEnergy.current = Math.min(cursedEnergy.current + 1, cursedEnergy.max);
+                updateCursedEnergyUI();
+            }
+        }, 500);
+
+        // Movement
+        const velocity = new THREE.Vector3();
+        const direction = new THREE.Vector3();
+        let moveForward = false;
+        let moveBackward = false;
+        let moveLeft = false;
+        let moveRight = false;
+        let canJump = false;
+
+        // Player movement logic
+        document.addEventListener('keydown', (event) => {
+            switch (event.code) {
+                case 'KeyW': moveForward = true; break;
+                case 'KeyS': moveBackward = true; break;
+                case 'KeyA': moveLeft = true; break;
+                case 'KeyD': moveRight = true; break;
+                case 'Space':
+                    if (canJump) {
+                        velocity.y += 10;
+                        canJump = false;
+                    }
+                    break;
+            }
+        });
+
+        document.addEventListener('keyup', (event) => {
+            switch (event.code) {
+                case 'KeyW': moveForward = false; break;
+                case 'KeyS': moveBackward = false; break;
+                case 'KeyA': moveLeft = false; break;
+                case 'KeyD': moveRight = false; break;
+            }
+        });
+
+        // Animation loop
+        let prevTime = performance.now();
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const time = performance.now();
+            const delta = (time - prevTime) / 1000;
+            
+            if (controls.isLocked) {
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+                velocity.y -= 9.8 * 2.0 * delta;
+                
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - Number(moveLeft);
+                direction.normalize();
+                
+                if (moveForward || moveBackward) velocity.z -= direction.z * 100.0 * delta;
+                if (moveLeft || moveRight) velocity.x -= direction.x * 100.0 * delta;
+                
+                controls.moveRight(-velocity.x * delta);
+                controls.moveForward(-velocity.z * delta);
+                controls.getObject().position.y += velocity.y * delta;
+                
+                // Ground collision
+                if (controls.getObject().position.y < 2) {
+                    velocity.y = 0;
+                    controls.getObject().position.y = 2;
+                    canJump = true;
+                }
+            }
+            
+            prevTime = time;
+            renderer.render(scene, camera);
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
